@@ -130,6 +130,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
 
     @Override
     protected void onDestroy() {
+        stopControllerService();
         if (hidManager != null) {
             hidManager.stop();
         }
@@ -181,11 +182,14 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
         if (hasBluetoothPermissions()) {
             hidManager.start();
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            requestPermissions(new String[] {
-                    Manifest.permission.BLUETOOTH_CONNECT,
-                    Manifest.permission.BLUETOOTH_ADVERTISE,
-                    Manifest.permission.BLUETOOTH_SCAN
-            }, REQ_BT_PERMS);
+            List<String> perms = new ArrayList<>();
+            perms.add(Manifest.permission.BLUETOOTH_CONNECT);
+            perms.add(Manifest.permission.BLUETOOTH_ADVERTISE);
+            perms.add(Manifest.permission.BLUETOOTH_SCAN);
+            if (Build.VERSION.SDK_INT >= 33) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            requestPermissions(perms.toArray(new String[0]), REQ_BT_PERMS);
         }
     }
 
@@ -274,6 +278,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
                 statusDot.setBackgroundColor(0xFF10B981);
                 connectBtn.setText("Disconnect");
                 Toast.makeText(this, detail, Toast.LENGTH_SHORT).show();
+                startControllerService(detail);
                 break;
             case CONNECTING:
             case REGISTERING:
@@ -283,6 +288,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
             case READY:
                 statusDot.setBackgroundColor(0xFF3B82F6);
                 connectBtn.setText("Connect Tablet");
+                stopControllerService();
                 break;
             case BLUETOOTH_OFF:
                 statusDot.setBackgroundColor(0xFFF59E0B);
@@ -292,8 +298,19 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
             case ERROR:
                 statusDot.setBackgroundColor(0xFFEF4444);
                 connectBtn.setText("Retry");
+                stopControllerService();
                 break;
         }
+    }
+
+    private void startControllerService(String deviceDetail) {
+        Intent intent = new Intent(this, ControllerService.class);
+        intent.putExtra("device_name", deviceDetail);
+        startForegroundService(intent);
+    }
+
+    private void stopControllerService() {
+        stopService(new Intent(this, ControllerService.class));
     }
 
     private int dp(int v) {
