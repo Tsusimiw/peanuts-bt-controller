@@ -52,6 +52,7 @@ public final class HidGamepadManager {
     private static final int MAX_RECONNECT = 5;
     private static final long RECONNECT_DELAY_MS = 3000;
     private static final long KEEPALIVE_MS = 5000;
+    private static final long STABLE_CONNECTION_MS = 10_000;
 
     private BluetoothAdapter adapter;
     private BluetoothHidDevice hidDevice;
@@ -61,6 +62,7 @@ public final class HidGamepadManager {
 
     private BluetoothDevice lastConnectedDevice;
     private int reconnectAttempts;
+    private long connectedAtMs;
     private volatile boolean keepaliveRunning;
 
     private final Object reportLock = new Object();
@@ -338,7 +340,7 @@ public final class HidGamepadManager {
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 connectedHost = device;
                 lastConnectedDevice = device;
-                reconnectAttempts = 0;
+                connectedAtMs = android.os.SystemClock.elapsedRealtime();
                 mainHandler.removeCallbacks(reconnectRunnable);
                 synchronized (reportLock) {
                     Arrays.fill(lastSentReport, (byte) 0);
@@ -352,8 +354,13 @@ public final class HidGamepadManager {
                 notifyState(State.CONNECTING, "Connecting to " + safeName(device) + "...");
             } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                 stopKeepalive();
+                boolean wasStable = (android.os.SystemClock.elapsedRealtime() - connectedAtMs)
+                        >= STABLE_CONNECTION_MS;
                 if (device != null && device.equals(connectedHost)) {
                     connectedHost = null;
+                }
+                if (wasStable) {
+                    reconnectAttempts = 0;
                 }
                 if (lastConnectedDevice != null && appRegistered && reconnectAttempts < MAX_RECONNECT) {
                     reconnectAttempts++;
