@@ -1,13 +1,16 @@
 package dev.peanuts.btcontroller;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.DashPathEffect;
 import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 
 import java.util.ArrayList;
@@ -49,6 +52,8 @@ public final class GamepadCanvasView extends View {
         boolean pressed;
         float stickX, stickY; // -1..1
         int hat = GamepadReport.HAT_CENTER;
+        float offsetX, offsetY;
+        float scale = 1f;
 
         Control(Kind kind, String label, int bitMask, boolean isLeftStick, boolean round, int accentColor) {
             this.kind = kind;
@@ -69,6 +74,14 @@ public final class GamepadCanvasView extends View {
     private boolean hapticsEnabled = true;
     private int lastButtonMask;
     private int lastHat;
+
+    private boolean editMode;
+    private Control selectedControl;
+    private float dragStartX, dragStartY;
+    private float dragStartOffsetX, dragStartOffsetY;
+    private ScaleGestureDetector scaleDetector;
+    private final Paint editPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final DashPathEffect editDash = new DashPathEffect(new float[]{12f, 8f}, 0f);
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -123,6 +136,25 @@ public final class GamepadCanvasView extends View {
 
         subTextPaint.setColor(0xFFB8C1D1);
         subTextPaint.setTextAlign(Paint.Align.CENTER);
+
+        editPaint.setStyle(Paint.Style.STROKE);
+        scaleDetector = new ScaleGestureDetector(getContext(),
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScaleBegin(ScaleGestureDetector d) {
+                        return editMode && selectedControl != null;
+                    }
+                    @Override
+                    public boolean onScale(ScaleGestureDetector d) {
+                        if (selectedControl == null) return false;
+                        selectedControl.scale = Math.max(0.3f, Math.min(3f,
+                                selectedControl.scale * d.getScaleFactor()));
+                        layoutControls(getWidth(), getHeight());
+                        invalidate();
+                        return true;
+                    }
+                });
+        loadLayout();
     }
 
     private Control add(Control c) {
@@ -195,6 +227,25 @@ public final class GamepadCanvasView extends View {
         float joinW = Math.min(w * 0.12f, h * 0.26f);
         float joinH = h * 0.095f;
         setRect(lrJoinBtn, w * 0.50f - joinW * 0.5f, h * 0.82f, w * 0.50f + joinW * 0.5f, h * 0.82f + joinH);
+
+        for (Control c : controls) {
+            if (c.offsetX == 0f && c.offsetY == 0f && c.scale == 1f) continue;
+            float dx = c.offsetX * w;
+            float dy = c.offsetY * h;
+            if (c.round) {
+                c.cx += dx;
+                c.cy += dy;
+                c.radius *= c.scale;
+                c.bounds.set(c.cx - c.radius, c.cy - c.radius, c.cx + c.radius, c.cy + c.radius);
+            } else {
+                float sw = c.bounds.width() * c.scale;
+                float sh = c.bounds.height() * c.scale;
+                c.cx += dx;
+                c.cy += dy;
+                c.bounds.set(c.cx - sw / 2f, c.cy - sh / 2f, c.cx + sw / 2f, c.cy + sh / 2f);
+                c.radius = Math.min(sw, sh) * 0.5f;
+            }
+        }
     }
 
     private static void setRect(Control c, float l, float t, float r, float b) {
@@ -224,6 +275,27 @@ public final class GamepadCanvasView extends View {
             } else {
                 drawButton(canvas, c);
             }
+        }
+
+        if (editMode) {
+            for (Control c : controls) {
+                boolean sel = c == selectedControl;
+                editPaint.setColor(sel ? 0xFFFFFFFF : 0x80FFFFFF);
+                editPaint.setPathEffect(sel ? null : editDash);
+                editPaint.setStrokeWidth(sel ? 4f : 2f);
+                float pad = 4f;
+                if (c.round) {
+                    canvas.drawCircle(c.cx, c.cy, c.radius + pad, editPaint);
+                } else {
+                    float cr = c.bounds.height() * 0.35f;
+                    canvas.drawRoundRect(c.bounds.left - pad, c.bounds.top - pad,
+                            c.bounds.right + pad, c.bounds.bottom + pad, cr, cr, editPaint);
+                }
+            }
+            textPaint.setTextSize(getHeight() * 0.028f);
+            textPaint.setColor(0x80FFFFFF);
+            canvas.drawText("EDIT MODE — drag to move, pinch to resize",
+                    getWidth() / 2f, getHeight() * 0.97f, textPaint);
         }
     }
 
@@ -304,6 +376,7 @@ public final class GamepadCanvasView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (editMode) return handleEditTouch(event);
         int action = event.getActionMasked();
         switch (action) {
             case MotionEvent.ACTION_DOWN:
@@ -452,6 +525,92 @@ public final class GamepadCanvasView extends View {
         invalidate();
         if (listener != null) {
             listener.onReport(reportBytes);
+        }
+    }
+
+    // --- Edit mode: drag to move, pinch to resize ---
+
+    private boolean handleEditTouch(MotionEvent event) {
+        scaleDetector.onTouchEvent(event);
+        if (scaleDetector.isInProgress()) return true;
+
+        float x = event.getX();
+        float y = event.getY();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                Control hit = findControl(x, y);
+                selectedControl = hit;
+                if (hit != null) {
+                    dragStartX = x;
+                    dragStartY = y;
+                    dragStartOffsetX = hit.offsetX;
+                    dragStartOffsetY = hit.offsetY;
+                }
+                invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (selectedControl != null && event.getPointerCount() == 1) {
+                    selectedControl.offsetX = dragStartOffsetX + (x - dragStartX) / getWidth();
+                    selectedControl.offsetY = dragStartOffsetY + (y - dragStartY) / getHeight();
+                    layoutControls(getWidth(), getHeight());
+                    invalidate();
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                saveLayout();
+                return true;
+        }
+        return true;
+    }
+
+    public void setEditMode(boolean editing) {
+        this.editMode = editing;
+        if (!editing) {
+            selectedControl = null;
+            saveLayout();
+        }
+        for (Control c : controls) releaseControl(c);
+        pointerOwners.clear();
+        syncAndNotify();
+    }
+
+    public boolean isEditMode() {
+        return editMode;
+    }
+
+    public void resetLayout() {
+        for (Control c : controls) {
+            c.offsetX = 0f;
+            c.offsetY = 0f;
+            c.scale = 1f;
+        }
+        getContext().getSharedPreferences("gamepad_layout", Context.MODE_PRIVATE)
+                .edit().clear().apply();
+        layoutControls(getWidth(), getHeight());
+        invalidate();
+    }
+
+    private void saveLayout() {
+        SharedPreferences.Editor ed = getContext()
+                .getSharedPreferences("gamepad_layout", Context.MODE_PRIVATE).edit();
+        for (Control c : controls) {
+            ed.putFloat(c.label + "_ox", c.offsetX);
+            ed.putFloat(c.label + "_oy", c.offsetY);
+            ed.putFloat(c.label + "_sc", c.scale);
+        }
+        ed.apply();
+    }
+
+    private void loadLayout() {
+        SharedPreferences prefs = getContext()
+                .getSharedPreferences("gamepad_layout", Context.MODE_PRIVATE);
+        for (Control c : controls) {
+            c.offsetX = prefs.getFloat(c.label + "_ox", 0f);
+            c.offsetY = prefs.getFloat(c.label + "_oy", 0f);
+            c.scale = prefs.getFloat(c.label + "_sc", 1f);
         }
     }
 }

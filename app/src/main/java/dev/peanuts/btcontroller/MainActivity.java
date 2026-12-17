@@ -40,6 +40,8 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
     private Button connectBtn;
     private Button discoverBtn;
     private Button hapticsBtn;
+    private Button editBtn;
+    private Button resetBtn;
     private boolean hapticsOn = true;
 
     @Override
@@ -89,6 +91,16 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
         connectBtn = makeBarButton("Connect Tablet");
         connectBtn.setOnClickListener(v -> onConnectClicked());
         topBar.addView(connectBtn);
+
+        editBtn = makeBarButton("Edit Layout");
+        editBtn.setOnClickListener(v -> toggleEditMode());
+        topBar.addView(editBtn);
+
+        resetBtn = makeBarButton("Reset");
+        resetBtn.setBackgroundColor(0xFFEF4444);
+        resetBtn.setOnClickListener(v -> gamepadView.resetLayout());
+        resetBtn.setVisibility(View.GONE);
+        topBar.addView(resetBtn);
 
         root.addView(topBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -241,6 +253,17 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
                 .setNeutralButton("Open BT Settings", (d, w) -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)))
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void toggleEditMode() {
+        boolean entering = !gamepadView.isEditMode();
+        gamepadView.setEditMode(entering);
+        editBtn.setText(entering ? "Done" : "Edit Layout");
+        editBtn.setBackgroundColor(entering ? 0xFF10B981 : 0xFF283040);
+        connectBtn.setVisibility(entering ? View.GONE : View.VISIBLE);
+        discoverBtn.setVisibility(entering ? View.GONE : View.VISIBLE);
+        hapticsBtn.setVisibility(entering ? View.GONE : View.VISIBLE);
+        resetBtn.setVisibility(entering ? View.VISIBLE : View.GONE);
     }
 
     @Override
