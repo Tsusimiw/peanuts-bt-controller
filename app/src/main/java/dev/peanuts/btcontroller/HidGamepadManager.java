@@ -207,7 +207,7 @@ public final class HidGamepadManager {
                 "Peanuts Phone Controller",
                 "Virtual Switch-layout Bluetooth Gamepad",
                 "Peanuts",
-                BluetoothHidDevice.SUBCLASS1_GAMEPAD,
+                BluetoothHidDevice.SUBCLASS2_GAMEPAD,
                 GamepadReport.REPORT_DESCRIPTOR
         );
 
