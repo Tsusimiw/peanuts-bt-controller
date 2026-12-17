@@ -5,7 +5,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -28,13 +27,13 @@ import java.util.List;
 /**
  * Hosts the fullscreen Bluetooth HID Gamepad UI and connection controls.
  */
-public final class MainActivity extends Activity implements HidGamepadManager.Listener {
+public final class MainActivity extends Activity implements BleHidManager.Listener {
 
     private static final int REQ_BT_PERMS = 1001;
     private static final int REQ_DISCOVERABLE = 1002;
     private static final int REQ_NOTIF_PERM = 1003;
 
-    private HidGamepadManager hidManager;
+    private BleHidManager hidManager;
     private GamepadCanvasView gamepadView;
     private View statusDot;
     private TextView statusText;
@@ -113,7 +112,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
         setContentView(root);
         hideSystemBars();
 
-        hidManager = new HidGamepadManager(this, this);
+        hidManager = new BleHidManager(this, this);
         gamepadView.setOnReportListener(hidManager::sendReport);
 
         ensureBluetoothPermissionsAndStart();
@@ -130,7 +129,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
     protected void onResume() {
         super.onResume();
         hideSystemBars();
-        if (hasBluetoothPermissions() && hidManager.getState() == HidGamepadManager.State.BLUETOOTH_OFF
+        if (hasBluetoothPermissions() && hidManager.getState() == BleHidManager.State.BLUETOOTH_OFF
                 && hidManager.isBluetoothEnabled()) {
             hidManager.start();
         }
@@ -208,7 +207,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
             if (hasBluetoothPermissions()) {
                 hidManager.start();
             } else {
-                onStateChanged(HidGamepadManager.State.ERROR, "Bluetooth permission required");
+                onStateChanged(BleHidManager.State.ERROR, "Bluetooth permission required");
             }
         }
     }
@@ -229,12 +228,12 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
             ensureBluetoothPermissionsAndStart();
             return;
         }
-        if (hidManager.getState() == HidGamepadManager.State.CONNECTED) {
+        if (hidManager.getState() == BleHidManager.State.CONNECTED) {
             hidManager.disconnect();
             return;
         }
-        if (hidManager.getState() == HidGamepadManager.State.ERROR
-                || hidManager.getState() == HidGamepadManager.State.UNAVAILABLE) {
+        if (hidManager.getState() == BleHidManager.State.ERROR
+                || hidManager.getState() == BleHidManager.State.UNAVAILABLE) {
             hidManager.start();
             return;
         }
@@ -243,27 +242,16 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
             return;
         }
 
-        List<BluetoothDevice> bonded = hidManager.getBondedDevices();
-        if (bonded.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("No paired tablet found")
-                    .setMessage("Tap 'Pair / Discover' on this phone, then pair with this phone in your tablet's Bluetooth settings. After pairing, tap 'Connect Tablet'.")
-                    .setPositiveButton("Bluetooth Settings", (d, w) -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)))
-                    .setNegativeButton("Cancel", null)
-                    .show();
-            return;
-        }
-
-        List<String> names = new ArrayList<>();
-        for (BluetoothDevice d : bonded) {
-            names.add(HidGamepadManager.safeName(d) + " (" + d.getAddress() + ")");
-        }
-
         new AlertDialog.Builder(this)
-                .setTitle("Select Tablet")
-                .setItems(names.toArray(new String[0]), (d, which) -> hidManager.connect(bonded.get(which)))
-                .setNeutralButton("Open BT Settings", (d, w) -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)))
-                .setNegativeButton("Cancel", null)
+                .setTitle("Connect Your Tablet")
+                .setMessage("On your tablet:\n\n"
+                        + "1. Open Bluetooth settings\n"
+                        + "2. Find this phone's name and tap it\n"
+                        + "3. Accept the pairing request\n\n"
+                        + "The controller will connect automatically.")
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Open BT Settings",
+                        (d, w) -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)))
                 .show();
     }
 
@@ -279,7 +267,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
     }
 
     @Override
-    public void onStateChanged(HidGamepadManager.State state, String detail) {
+    public void onStateChanged(BleHidManager.State state, String detail) {
         statusText.setText(detail);
         switch (state) {
             case CONNECTED:
