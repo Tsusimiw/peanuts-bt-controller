@@ -32,6 +32,7 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
 
     private static final int REQ_BT_PERMS = 1001;
     private static final int REQ_DISCOVERABLE = 1002;
+    private static final int REQ_NOTIF_PERM = 1003;
 
     private HidGamepadManager hidManager;
     private GamepadCanvasView gamepadView;
@@ -116,6 +117,13 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
         gamepadView.setOnReportListener(hidManager::sendReport);
 
         ensureBluetoothPermissionsAndStart();
+
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[]{ Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF_PERM);
+        }
     }
 
     @Override
@@ -281,6 +289,9 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
                 startControllerService(detail);
                 break;
             case CONNECTING:
+                statusDot.setBackgroundColor(0xFFF59E0B);
+                connectBtn.setText("Connecting...");
+                break;
             case REGISTERING:
                 statusDot.setBackgroundColor(0xFFF59E0B);
                 connectBtn.setText("Connect Tablet");
@@ -307,10 +318,25 @@ public final class MainActivity extends Activity implements HidGamepadManager.Li
         Intent intent = new Intent(this, ControllerService.class);
         intent.putExtra("device_name", deviceDetail);
         startForegroundService(intent);
+        requestBatteryExemption();
     }
 
     private void stopControllerService() {
         stopService(new Intent(this, ControllerService.class));
+    }
+
+    @SuppressLint("BatteryLife")
+    private void requestBatteryExemption() {
+        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            try {
+                Intent intent = new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private int dp(int v) {

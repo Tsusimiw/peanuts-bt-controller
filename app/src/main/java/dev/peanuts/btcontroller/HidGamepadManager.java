@@ -49,16 +49,76 @@ public final class HidGamepadManager {
         return t;
     });
 
+    private static final int MAX_RECONNECT = 5;
+    private static final long RECONNECT_DELAY_MS = 3000;
+    private static final long KEEPALIVE_MS = 5000;
+
     private BluetoothAdapter adapter;
     private BluetoothHidDevice hidDevice;
     private BluetoothDevice connectedHost;
     private volatile boolean appRegistered;
     private volatile State currentState = State.REGISTERING;
 
+    private BluetoothDevice lastConnectedDevice;
+    private int reconnectAttempts;
+    private volatile boolean keepaliveRunning;
+
     private final Object reportLock = new Object();
     private byte[] pendingReport;
     private final byte[] lastSentReport = new byte[GamepadReport.REPORT_BYTES];
     private boolean sendScheduled;
+
+    private final Runnable keepaliveRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!keepaliveRunning) return;
+            hidExecutor.execute(() -> {
+                BluetoothHidDevice dev = hidDevice;
+                BluetoothDevice host = connectedHost;
+                if (dev != null && host != null && appRegistered) {
+                    byte[] report;
+                    synchronized (reportLock) {
+                        report = Arrays.copyOf(lastSentReport, GamepadReport.REPORT_BYTES);
+                    }
+                    dev.sendReport(host, GamepadReport.REPORT_ID, report);
+                }
+            });
+            if (keepaliveRunning) {
+                mainHandler.postDelayed(this, KEEPALIVE_MS);
+            }
+        }
+    };
+
+    private final Runnable reconnectRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (connectedHost != null || lastConnectedDevice == null) return;
+            final BluetoothDevice target = lastConnectedDevice;
+            hidExecutor.execute(() -> {
+                if (hidDevice == null || !appRegistered || connectedHost != null) {
+                    mainHandler.post(() -> {
+                        reconnectAttempts = 0;
+                        notifyState(State.READY, "Disconnected — ready to connect");
+                    });
+                    return;
+                }
+                boolean ok = hidDevice.connect(target);
+                if (!ok) {
+                    mainHandler.post(() -> {
+                        if (lastConnectedDevice != null && reconnectAttempts < MAX_RECONNECT) {
+                            reconnectAttempts++;
+                            notifyState(State.CONNECTING,
+                                    "Reconnecting (" + reconnectAttempts + "/" + MAX_RECONNECT + ")...");
+                            mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+                        } else {
+                            reconnectAttempts = 0;
+                            notifyState(State.READY, "Could not reconnect");
+                        }
+                    });
+                }
+            });
+        }
+    };
 
     public HidGamepadManager(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -112,6 +172,9 @@ public final class HidGamepadManager {
     }
 
     public void stop() {
+        lastConnectedDevice = null;
+        stopKeepalive();
+        mainHandler.removeCallbacks(reconnectRunnable);
         hidExecutor.execute(() -> {
             if (hidDevice != null && connectedHost != null) {
                 hidDevice.disconnect(connectedHost);
@@ -147,6 +210,10 @@ public final class HidGamepadManager {
     }
 
     public void disconnect() {
+        lastConnectedDevice = null;
+        reconnectAttempts = 0;
+        mainHandler.removeCallbacks(reconnectRunnable);
+        stopKeepalive();
         hidExecutor.execute(() -> {
             if (hidDevice != null && connectedHost != null) {
                 hidDevice.disconnect(connectedHost);
@@ -237,6 +304,8 @@ public final class HidGamepadManager {
         @Override
         public void onServiceDisconnected(int profile) {
             if (profile != BluetoothProfile.HID_DEVICE) return;
+            stopKeepalive();
+            mainHandler.removeCallbacks(reconnectRunnable);
             appRegistered = false;
             connectedHost = null;
             hidDevice = null;
@@ -257,6 +326,8 @@ public final class HidGamepadManager {
                     notifyState(State.READY, "Ready — tap Connect to select your tablet");
                 }
             } else {
+                stopKeepalive();
+                mainHandler.removeCallbacks(reconnectRunnable);
                 connectedHost = null;
                 notifyState(State.ERROR, "HID registration stopped");
             }
@@ -266,20 +337,33 @@ public final class HidGamepadManager {
         public void onConnectionStateChanged(BluetoothDevice device, int state) {
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 connectedHost = device;
+                lastConnectedDevice = device;
+                reconnectAttempts = 0;
+                mainHandler.removeCallbacks(reconnectRunnable);
                 synchronized (reportLock) {
                     Arrays.fill(lastSentReport, (byte) 0);
                 }
                 if (hidDevice != null) {
                     hidDevice.sendReport(device, GamepadReport.REPORT_ID, new byte[GamepadReport.REPORT_BYTES]);
                 }
+                startKeepalive();
                 notifyState(State.CONNECTED, "Connected to " + safeName(device));
             } else if (state == BluetoothProfile.STATE_CONNECTING) {
                 notifyState(State.CONNECTING, "Connecting to " + safeName(device) + "...");
             } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                stopKeepalive();
                 if (device != null && device.equals(connectedHost)) {
                     connectedHost = null;
                 }
-                notifyState(State.READY, "Disconnected — ready to connect");
+                if (lastConnectedDevice != null && appRegistered && reconnectAttempts < MAX_RECONNECT) {
+                    reconnectAttempts++;
+                    notifyState(State.CONNECTING,
+                            "Reconnecting (" + reconnectAttempts + "/" + MAX_RECONNECT + ")...");
+                    mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+                } else {
+                    reconnectAttempts = 0;
+                    notifyState(State.READY, "Disconnected — ready to connect");
+                }
             }
         }
 
@@ -298,6 +382,17 @@ public final class HidGamepadManager {
             // Report protocol is used; nothing extra needed.
         }
     };
+
+    private void startKeepalive() {
+        keepaliveRunning = true;
+        mainHandler.removeCallbacks(keepaliveRunnable);
+        mainHandler.postDelayed(keepaliveRunnable, KEEPALIVE_MS);
+    }
+
+    private void stopKeepalive() {
+        keepaliveRunning = false;
+        mainHandler.removeCallbacks(keepaliveRunnable);
+    }
 
     private void notifyState(State state, String detail) {
         currentState = state;
