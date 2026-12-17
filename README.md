@@ -1,31 +1,36 @@
 # Peanuts BT Controller
 
-Standalone Android app (Android 9+ / API 28+) that turns your phone into a **Bluetooth HID Gamepad** with a Nintendo Switch layout, designed to work out of the box with **Peanuts Native** running on a tablet.
+Turn your Android phone (Android 9+) into a **Bluetooth HID Gamepad** with a Nintendo Switch layout, designed to work out of the box with [**Peanuts Native**](https://github.com/igawa6/peanuts-native) running on a tablet — no root and no modifications to Peanuts Native required.
 
-No changes to `peanuts-native` or root access are required.
+## Download
 
-## How it works
+Grab the latest installable APK from the [**Releases page**](https://github.com/Tsusimiw/peanuts-bt-controller/releases/latest) and install it on your **phone**.
 
-1. The phone registers with Android's `BluetoothHidDevice` API (`SUBCLASS1_GAMEPAD`) using a standard 7-byte HID Gamepad report:
-   - 15 gamepad buttons mapped to Linux `hid-input` / Android `Generic.kl` keycodes (`A/B/X/Y`, `L/R/ZL/ZR`, `Minus/Plus`, `Home`, `LS/RS`)
-   - 8-way Hat Switch D-Pad (`AXIS_HAT_X` / `AXIS_HAT_Y`)
-   - Dual analog sticks (`AXIS_X/Y` and `AXIS_Z/RZ`)
-2. Face buttons are arranged in Nintendo Switch layout (`X` top, `A` right, `B` bottom, `Y` left) and emit positional HID usages that match Peanuts Native's default external controller mapping (`dm/host/android/input_map.c`).
-3. Includes a dedicated **`L+R`** button at the bottom center for joining Peanuts Native's multiplayer Players window (`JoinScreen`), and **`HOME`** (`KEYCODE_BUTTON_MODE`) to open the in-game menu.
+## Features
 
-## Building
+- **Standard Bluetooth HID Gamepad (`BluetoothHidDevice`)** — your tablet sees the phone as a real external Bluetooth controller.
+- **Nintendo Switch layout** (`X` top, `A` right, `B` bottom, `Y` left) emitting positional HID usages that match Peanuts Native's default external controller mapping automatically.
+- **Multi-touch controls**:
+  - Left & Right analog sticks + `LS` / `RS` stick clicks
+  - 8-way D-Pad (with diagonals & slide)
+  - `ZL` / `L` and `ZR` / `R` shoulder buttons
+  - `-` (Minus), `HOME` (opens Peanuts Native's in-game menu), `+` (Plus)
+  - Dedicated **`L+R`** quick button for joining Peanuts Native's multiplayer Players window
+  - Optional button press haptic feedback
 
-Open `C:\Orca\00\peanuts-bt-controller` in **Android Studio** (or build with Gradle + Android SDK 35 installed):
+## Setup & Pairing
+
+1. Install the APK from [Releases](https://github.com/Tsusimiw/peanuts-bt-controller/releases/latest) on your **phone** and grant Bluetooth permissions.
+2. Tap **Pair / Discover** on your phone, then pair with the phone in your **tablet's Bluetooth settings**.
+3. Tap **Connect Tablet** on your phone and pick your tablet from the paired devices list.
+4. Launch **Peanuts Native** on your tablet — the phone connects automatically as Player 1 (you can also test or remap buttons in **Settings → Controls → Controllers**).
+
+## Building from Source
+
+Open the repository in **Android Studio** or run:
 
 ```bash
-gradle assembleDebug
+./gradlew assembleDebug
 ```
 
-Install the generated APK (`app/build/outputs/apk/debug/app-debug.apk`) on your **phone**.
-
-## Pairing & Playing
-
-1. Open **Peanuts BT Controller** on your phone and allow Bluetooth permissions.
-2. Tap **Pair / Discover** on the phone, then pair with the phone from your **tablet's Bluetooth settings**.
-3. Tap **Connect Tablet** on the phone and select your tablet.
-4. Launch **Peanuts Native** on the tablet — it will detect the phone as an external Bluetooth controller automatically (and you can verify or remap buttons under **Settings → Controls → Controllers**).
+Requires Android SDK 35 and JDK 17+.
